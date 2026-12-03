@@ -31,6 +31,11 @@ export async function GET(req: Request) {
     browser = await chromium.launch({headless:true});
     const context = await browser.newContext({serviceWorkers:'block',acceptDownloads:false});
     const page = await context.newPage();
+    const imageRequests = new Set<string>();
+    let blockedRequests = 0;
+    page.on('request', request => {
+      if (request.resourceType() === 'image') imageRequests.add(request.url());
+    });
     // Do not run a third-party ad filter during image discovery: it may block
     // the very chapter CDN/scripts we need. Only vetted image URLs are
     // returned to the reader, so source ads are never rendered.
@@ -44,10 +49,10 @@ export async function GET(req: Request) {
           await check(request.url());
         }
         await route.fallback();
-      } catch { await route.abort(); }
+      } catch { blockedRequests++; await route.abort(); }
     });
     context.on('page', p => { if (p !== page) void p.close().catch(() => {}); });
-    await page.goto(target.href,{waitUntil:'domcontentloaded',timeout:25000});
+    const pageResponse = await page.goto(target.href,{waitUntil:'domcontentloaded',timeout:25000});
     // Lazy images may be inserted only when their containing page enters the viewport.
     await page.evaluate(async () => {
       const nodes = document.querySelectorAll('.page-chapter, .chapter_content img, .chapter-content img');
@@ -60,63 +65,77 @@ export async function GET(req: Request) {
     await page.waitForTimeout(1200);
     const base = await check(page.url());
 
-    const extracted: Extracted = await page.evaluate(() => {
-      const selectors = [
-        '.chapter_content .page-chapter',
-        '.chapter_content', '.chapter-content', '#chapter-content',
-        '.reading-detail .page-chapter', '.reading-detail',
-        '.reading-content', '.chapter-images', '.list-image',
-        '.page-chapter', '#chapter_content'
+    const extracted = await page.evaluate(() => {
+      const areas = [
+        '.chapter_content', '.chapter-content', '#chapter-content', '#chapter_content',
+        '.reading-detail', '.reading-content', '.chapter-images', '.list-image',
+        '.page-chapter', '.chapter-image', '.chapter-img'
       ];
-      const roots = selectors.map(selector => document.querySelector(selector)).filter((e): e is Element => Boolean(e));
-      // A chapter usually has MANY sibling .page-chapter elements. Never pick just the first.
-      const chapterPages = [...document.querySelectorAll('.page-chapter')];
-      const container = roots
-        .filter(el => el.querySelectorAll('img, source, [data-src], [data-original]').length > 0)
-        .sort((x, y) => y.querySelectorAll('img, source, [data-src], [data-original]').length -
-          x.querySelectorAll('img, source, [data-src], [data-original]').length)[0];
-      const candidates = chapterPages.length > 1
-        ? chapterPages.flatMap(el => [...el.querySelectorAll('img, source, [data-src], [data-original]')])
-        : container
-          ? [...container.querySelectorAll('img, source, [data-src], [data-original]')]
-          : [...document.querySelectorAll('.page-chapter img, .chapter_content img, .chapter-content img')];
-      const imgs: string[] = [];
-      const push = (candidate: string | null | undefined) => {
-        if (!candidate) return;
-        const value = candidate.trim();
-        if (!value || /^(data:|blob:|javascript:)/i.test(value)) return;
-        if (!imgs.includes(value)) imgs.push(value);
+      const nodes = Array.from(document.querySelectorAll(
+        '.page-chapter img, .chapter_content img, .chapter-content img, ' +
+        '.reading-detail img, .reading-content img, .chapter-images img, ' +
+        '.list-image img, .page-chapter [data-src], .page-chapter [data-original]'
+      ));
+      if (!nodes.length) {
+        for (const el of document.querySelectorAll(areas.join(','))) {
+          nodes.push(...Array.from(el.querySelectorAll('img, source, [data-src], [data-original]')));
+        }
+      }
+      const urls: string[] = [];
+      const push = (s: string | null | undefined) => {
+        if (!s) return;
+        const value = s.trim().replace(/&amp;/g, '&');
+        if (!value || /^(data:|blob:|javascript:|#)/i.test(value)) return;
+        if (!urls.includes(value)) urls.push(value);
       };
-      for (const el of candidates) {
-        const attrs = ['data-original', 'data-src', 'data-lazy-src', 'data-url', 'data-image', 'data-echo', 'data-cfsrc', 'srcset', 'src'];
-        for (const key of attrs) {
-          const value = el.getAttribute(key)?.trim();
-          if (!value) continue;
-          push(key === 'srcset' ? value.split(',')[0].trim().split(/\s+/)[0] : value);
+      for (const el of nodes) {
+        const fields = [
+          'data-original', 'data-src', 'data-lazy-src', 'data-image',
+          'data-url', 'data-echo', 'data-cfsrc', 'data-srcset', 'srcset', 'src'
+        ];
+        let selected = '';
+        for (const field of fields) {
+          const value = el.getAttribute(field)?.trim() || '';
+          if (!value || /^(data:|blob:|javascript:)/i.test(value)) continue;
+          selected = field.includes('srcset') ? value.split(',')[0].trim().split(/\s+/)[0] : value;
           break;
         }
+        push(selected);
       }
-      // Some chapter pages render image URLs inside JSON or inline scripts.
-      // Only use CDN-like chapter image URLs; never scrape generic advertisement images.
-      if (!imgs.length) {
-        const source = document.documentElement.outerHTML.replace(/\\\//g, '/').replace(/&amp;/g, '&');
-        const urlPattern = /https?:\/\/[^\s"'<>\\]+\/(?:\d+\/){2}\d+\.(?:jpe?g|png|webp)(?:\?[^\s"'<>\\]*)?/gi;
-        for (const match of source.matchAll(urlPattern)) push(match[0]);
-      }
-      if (!imgs.length) {
-        for (const img of document.querySelectorAll('img')) {
-          const raw = img.getAttribute('data-original') || img.getAttribute('data-src') || img.getAttribute('src');
-          if (raw && /\/\d+\/\d+\/\d+\.(jpg|jpeg|png|webp)/i.test(raw)) push(raw);
-        }
-      }
-      const anchors = Array.from(document.querySelectorAll('a[href]'));
-      const links = anchors.map(el=>({text:(el.textContent||'').trim().replace(/\s+/g,' ').slice(0,110),url:el.getAttribute('href')||''}))
-        .filter(x=>x.text && x.url);
-      const find = (pattern:RegExp) => links.find(x=>pattern.test(x.text));
+      // Sites sometimes store chapter pages in JSON in inline scripts.
+      const documentSource = document.documentElement.outerHTML
+        .replace(/\\\//g, '/')
+        .replace(/&amp;/g, '&');
+      const pattern = /https?:\/\/[^\s"'<>\\]+\/(?:\d+\/){2}\d+\.(?:jpe?g|png|webp)(?:\?[^\s"'<>\\]*)?/gi;
+      for (const m of documentSource.matchAll(pattern)) push(m[0]);
+
+      const chapterLinks = Array.from(document.querySelectorAll('a[href]'))
+        .map(a => ({ title: (a.textContent || '').trim(), href: a.getAttribute('href') || '' }));
+      const nextLink = chapterLinks.find(x => /chap\s*sau|chapter\s*sau|next|chương\s*tiếp/i.test(x.title));
       return {
-        images: imgs,
-        next: find(/chap\s*sau|chapter\s*sau|next|chương\s*tiếp/i)?.url || null
+        images: urls,
+        next: nextLink?.href || null,
+        totalImagesOnPage: document.images.length,
+        chapterPageNodes: document.querySelectorAll('.page-chapter').length,
+        title: document.title
       };
+    });
+    // Network requests reveal chapter images even when the site has rewritten the DOM.
+    for (const imageUrl of imageRequests) {
+      try {
+        const u = allowedImage(imageUrl);
+        if (/\/\d+\/\d+\/\d+\.(?:jpe?g|png|webp)$/i.test(u.pathname) &&
+            !extracted.images.includes(u.href)) extracted.images.push(u.href);
+      } catch {}
+    }
+    console.info('chapter image extraction', {
+      host: base.hostname,
+      chapterImageCandidates: extracted.images.length,
+      domImageCount: extracted.totalImagesOnPage,
+      chapterNodes: extracted.chapterPageNodes,
+      interceptedImageRequests: imageRequests.size,
+      blockedRequests,
+      pageStatus: pageResponse?.status() || 0
     });
 
     const imgUrl = (raw: string) => {
@@ -150,7 +169,10 @@ export async function GET(req: Request) {
           '" referrerpolicy="origin" alt="Trang ' + (i + 1) + '">'
         ).join('') + '</main>' +
         (next ? '<nav><a href="' + escape(next) + '">Chapter tiếp →</a></nav>' : '')
-      : '<p class="hint">Không tìm thấy ảnh truyện trong chapter này.</p>';
+      : '<p class="hint">Không tìm thấy ảnh truyện trong chapter này. ' +
+        'DOM images: ' + extracted.totalImagesOnPage + ', chapter nodes: ' +
+        extracted.chapterPageNodes + ', blocked: ' + blockedRequests + ', status: ' +
+        (pageResponse?.status() || 0) + '.</p>';
     return new Response(wrap(content),{headers});
   } catch(error) {
     console.error(error);
