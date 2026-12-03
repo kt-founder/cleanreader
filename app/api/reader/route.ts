@@ -1,5 +1,5 @@
 import { chromium, type Browser } from 'playwright';
-import { allowed, check } from '../../../lib/security';
+import { allowed, allowedImage, check } from '../../../lib/security';
 import { blocker } from '../../../lib/blocker';
 
 export const runtime = 'nodejs';
@@ -54,14 +54,21 @@ export async function GET(req: Request) {
         '.reading-content', '.chapter-images', '.list-image',
         '.page-chapter', '#chapter_content'
       ];
-      const roots = selectors.map(s => document.querySelector(s)).filter((e):e is Element => !!e);
-      // Prefer the most specific known image chapter container.
-      const root = roots.find(e=>e.querySelectorAll('img, [data-original], [data-src]').length>0);
-      const candidates = root ? [...root.querySelectorAll('img, source, [data-original], [data-src]')] :
-        [...document.querySelectorAll('.page-chapter img, .chapter_content img, .chapter-content img')];
+      const roots = selectors.map(selector => document.querySelector(selector)).filter((e): e is Element => Boolean(e));
+      // A chapter usually has MANY sibling .page-chapter elements. Never pick just the first.
+      const chapterPages = [...document.querySelectorAll('.page-chapter')];
+      const container = roots
+        .filter(el => el.querySelectorAll('img, source, [data-src], [data-original]').length > 0)
+        .sort((x, y) => y.querySelectorAll('img, source, [data-src], [data-original]').length -
+          x.querySelectorAll('img, source, [data-src], [data-original]').length)[0];
+      const candidates = chapterPages.length > 1
+        ? chapterPages.flatMap(el => [...el.querySelectorAll('img, source, [data-src], [data-original]')])
+        : container
+          ? [...container.querySelectorAll('img, source, [data-src], [data-original]')]
+          : [...document.querySelectorAll('.page-chapter img, .chapter_content img, .chapter-content img')];
       const imgs: string[] = [];
       for (const el of candidates) {
-        const attrs = ['data-original','data-src','data-lazy-src','data-url','data-image','data-echo','data-cfsrc','srcset','src'];
+        const attrs = ['data-original', 'data-src', 'data-lazy-src', 'data-url', 'data-image', 'data-echo', 'data-cfsrc', 'srcset', 'src'];
         let url = '';
         for (const key of attrs) {
           const value = el.getAttribute(key)?.trim();
@@ -81,12 +88,11 @@ export async function GET(req: Request) {
       };
     });
 
-    // Images are referenced directly from the reader browser (no server-side image proxy).
-    // The URL whitelist still applies to all browser-side server requests.
-    const imgUrl = (raw:string) => {
+    const imgUrl = (raw: string) => {
       try {
-        const u = new URL(raw,base);
-        return u.protocol==='https:' && !u.username && !u.password && !u.port ? u.href : null;
+        const u = allowedImage(new URL(raw, base).href);
+        return '/api/image?url=' + encodeURIComponent(u.href) +
+          '&chapter=' + encodeURIComponent(base.href);
       } catch { return null; }
     };
     const chapterUrl = (raw:string|null) => {
