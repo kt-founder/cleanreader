@@ -70,7 +70,7 @@ export async function GET(req: Request) {
         const u = allowed(new URL(attrs.href || '', base).href);
         return { tagName: 'a', attribs: { href: '/api/reader?url=' + encodeURIComponent(u.href) } };
       } catch {
-        return { tagName: 'span', attribs: {} };
+        return { tagName: 'span', attribs: {} as Record<string, string> };
       }
     };
     const rewriteImage: Transformer = (_tag, attrs) => {
@@ -78,7 +78,7 @@ export async function GET(req: Request) {
         const u = allowed(new URL(attrs.src || '', base).href);
         return { tagName: 'img', attribs: { src: u.href, alt: attrs.alt || '', loading: 'lazy' } };
       } catch {
-        return { tagName: 'span', attribs: {} };
+        return { tagName: 'span', attribs: {} as Record<string, string> };
       }
     };
 
