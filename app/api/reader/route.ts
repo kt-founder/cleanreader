@@ -63,6 +63,28 @@ export async function GET(req: Request) {
       window.scrollTo(0, 0);
     }).catch(() => {});
     await page.waitForTimeout(1200);
+    const pageStatus = pageResponse?.status() || 0;
+    const protection = await page.evaluate(() => {
+      const title = document.title.toLowerCase();
+      const body = (document.body?.innerText || '').slice(0, 1500).toLowerCase();
+      const challenge = Boolean(document.querySelector(
+        'form#challenge-form, #cf-challenge-running, .cf-challenge, #turnstile-wrapper'
+      ));
+      return challenge || /just a moment|attention required|verify you are human|checking your browser/.test(title + ' ' + body);
+    }).catch(() => false);
+    if (pageStatus === 401 || pageStatus === 403 || pageStatus === 429 || protection) {
+      console.warn('Upstream chapter blocked', { host: target.hostname, status: pageStatus, protection });
+      return new Response(wrap('<p class="hint">Trang nguồn từ chối tải chapter (HTTP ' +
+        pageStatus + (protection ? ', có trang kiểm tra truy cập' : '') +
+        '). Đây không phải lỗi tìm ảnh. Vui lòng kiểm tra truy cập từ VPS và quyền truy cập trang nguồn.</p>'), {
+        status: 502, headers
+      });
+    }
+    if (pageStatus >= 400) {
+      console.warn('Upstream chapter failed', { host: target.hostname, status: pageStatus });
+      return new Response(wrap('<p class="hint">Trang nguồn trả HTTP ' + pageStatus +
+        '. Không thể lấy ảnh của chapter này.</p>'), {status:502, headers});
+    }
     const base = await check(page.url());
 
     const extracted = await page.evaluate(() => {
