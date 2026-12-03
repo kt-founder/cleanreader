@@ -84,7 +84,7 @@ export async function GET(req: Request) {
       const find = (pattern:RegExp) => links.find(x=>pattern.test(x.text));
       return {
         images: imgs,
-        next: find(/chap\\s*sau|chapter\\s*sau|next|chương\\s*tiếp/i)?.url || null
+        next: find(/chap\s*sau|chapter\s*sau|next|chương\s*tiếp/i)?.url || null
       };
     });
 
@@ -104,7 +104,7 @@ export async function GET(req: Request) {
     // Fallback for TruyenQQ-style chapter URLs: -chap-122 -> -chap-123.
     // Prefer the numeric URL pattern for a predictable next button even when the
     // original site's script-based navigation was removed by the sanitizer.
-    const chapterMatch = /^(.*-chap-)(\\d+)(\\/?)$/i.exec(base.pathname);
+    const chapterMatch = /^(.*-chap-)(\d+)(\/?)$/i.exec(base.pathname);
     const nextByNumber = chapterMatch
       ? (() => {
           const nextUrl = new URL(base.href);
