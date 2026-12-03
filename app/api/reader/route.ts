@@ -16,13 +16,10 @@ const headers = {
 };
 
 type Extracted = {
-  title: string;
   images: string[];
-  prev: string | null;
   next: string | null;
-  links: {text:string; url:string}[];
 };
-const wrap = (body: string) => '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{max-width:1000px;margin:0 auto;padding:12px;background:#131719;color:#eee;font:16px system-ui}h1{font-size:1.4rem}a{color:#83d4bf}nav{display:flex;justify-content:center;gap:18px;margin:18px 0}main img{display:block;width:auto;max-width:100%;height:auto;margin:0 auto}figure{margin:0;text-align:center}figcaption{font-size:12px;padding:4px;color:#aaa}.hint{padding:15px;background:#273037;border-radius:8px}li{margin:8px 0}</style></head><body>'+body+'</body></html>';
+const wrap = (body: string) => '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>*{box-sizing:border-box}html,body{margin:0;padding:0;background:#111;color:#eee}main{width:100%;max-width:1100px;margin:0 auto}main img{display:block;width:100%;height:auto;margin:0;padding:0}nav{display:flex;justify-content:center;padding:28px 12px 40px}nav a{display:inline-block;background:#126c58;color:#fff;text-decoration:none;border-radius:10px;padding:15px 34px;font:600 17px system-ui}.hint{font:16px system-ui;text-align:center;padding:24px}</style></head><body>'+body+'</body></html>';
 
 export async function GET(req: Request) {
   if (busy) return new Response('Đang xử lý, thử lại sau.',{status:429,headers});
@@ -79,11 +76,8 @@ export async function GET(req: Request) {
         .filter(x=>x.text && x.url);
       const find = (pattern:RegExp) => links.find(x=>pattern.test(x.text));
       return {
-        title: document.querySelector('h1')?.textContent?.trim() || document.title,
-        images:imgs,
-        prev:find(/chap\s*trước|chapter\s*trước|previous/i)?.url || null,
-        next:find(/chap\s*sau|chapter\s*sau|next/i)?.url || null,
-        links:links.filter(x=>/chapter|chương|chap\s*\d+/i.test(x.text)).slice(0,100)
+        images: imgs,
+        next: find(/chap\\s*sau|chapter\\s*sau|next|chương\\s*tiếp/i)?.url || null
       };
     });
 
@@ -101,17 +95,14 @@ export async function GET(req: Request) {
       catch {return null;}
     };
     const images = extracted.images.map(imgUrl).filter((x):x is string => !!x);
-    const navigation = () => '<nav>' +
-      (chapterUrl(extracted.prev)?'<a href="'+escape(chapterUrl(extracted.prev)! )+'">← Chap trước</a>':'') +
-      (chapterUrl(extracted.next)?'<a href="'+escape(chapterUrl(extracted.next)! )+'">Chap sau →</a>':'')+'</nav>';
-    const list = extracted.links.map(x => {
-      const href=chapterUrl(x.url);
-      return href?'<li><a href="'+escape(href)+'">'+escape(x.text)+'</a></li>':'';
-    }).join('');
-    const title='<h1>'+escape(extracted.title)+'</h1>';
-    const content = images.length ?
-      title+navigation()+'<main>'+images.map((src,i)=>'<figure><img src="'+escape(src)+'" loading="'+(i<2?'eager':'lazy')+'" referrerpolicy="origin" alt="Trang '+(i+1)+'"><figcaption>Trang '+(i+1)+' / '+images.length+'</figcaption></figure>').join('')+'</main>'+navigation():
-      title+'<p class="hint">Chưa tìm được ảnh của chapter. Hãy mở URL chapter cụ thể; nếu ảnh được tải từ API động hoặc CDN yêu cầu Referer đặc biệt, cần bổ sung provider cho website này.</p>'+(list?'<ul>'+list+'</ul>':'');
+    const next = chapterUrl(extracted.next);
+    const content = images.length
+      ? '<main>' + images.map((src, i) =>
+          '<img src="' + escape(src) + '" loading="' + (i < 2 ? 'eager' : 'lazy') +
+          '" referrerpolicy="origin" alt="Trang ' + (i + 1) + '">'
+        ).join('') + '</main>' +
+        (next ? '<nav><a href="' + escape(next) + '">Chapter tiếp →</a></nav>' : '')
+      : '<p class="hint">Không tìm thấy ảnh truyện trong chapter này.</p>';
     return new Response(wrap(content),{headers});
   } catch(error) {
     console.error(error);
