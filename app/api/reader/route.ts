@@ -69,21 +69,21 @@ export async function GET(req: Request) {
         for (const key of attrs) {
           const value = el.getAttribute(key)?.trim();
           if (!value || value.startsWith('data:') || value.startsWith('blob:')) continue;
-          const first = key === 'srcset' ? value.split(',')[0].trim().split(/\\s+/)[0] : value;
+          const first = key === 'srcset' ? value.split(',')[0].trim().split(/\s+/)[0] : value;
           if (first && !first.startsWith('javascript:')) { url = first; break; }
         }
         if (url && !imgs.includes(url)) imgs.push(url);
       }
       const anchors = Array.from(document.querySelectorAll('a[href]'));
-      const links = anchors.map(el=>({text:(el.textContent||'').trim().replace(/\\s+/g,' ').slice(0,110),url:el.getAttribute('href')||''}))
+      const links = anchors.map(el=>({text:(el.textContent||'').trim().replace(/\s+/g,' ').slice(0,110),url:el.getAttribute('href')||''}))
         .filter(x=>x.text && x.url);
       const find = (pattern:RegExp) => links.find(x=>pattern.test(x.text));
       return {
         title: document.querySelector('h1')?.textContent?.trim() || document.title,
         images:imgs,
-        prev:find(/chap\\s*trước|chapter\\s*trước|previous/i)?.url || null,
-        next:find(/chap\\s*sau|chapter\\s*sau|next/i)?.url || null,
-        links:links.filter(x=>/chapter|chương|chap\\s*\\d+/i.test(x.text)).slice(0,100)
+        prev:find(/chap\s*trước|chapter\s*trước|previous/i)?.url || null,
+        next:find(/chap\s*sau|chapter\s*sau|next/i)?.url || null,
+        links:links.filter(x=>/chapter|chương|chap\s*\d+/i.test(x.text)).slice(0,100)
       };
     });
 
