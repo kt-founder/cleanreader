@@ -99,14 +99,14 @@ export async function GET(req: Request) {
       // Some chapter pages render image URLs inside JSON or inline scripts.
       // Only use CDN-like chapter image URLs; never scrape generic advertisement images.
       if (!imgs.length) {
-        const source = document.documentElement.outerHTML.replace(/\\\\\//g, '/').replace(/&amp;/g, '&');
-        const urlPattern = /https?:\\/\\/[^\\s"'<>\\\\]+\\/(?:\\d+\\/){2}\\d+\\.(?:jpe?g|png|webp)(?:\\?[^\\s"'<>\\\\]*)?/gi;
+        const source = document.documentElement.outerHTML.replace(/\\\//g, '/').replace(/&amp;/g, '&');
+        const urlPattern = /https?:\/\/[^\s"'<>\\]+\/(?:\d+\/){2}\d+\.(?:jpe?g|png|webp)(?:\?[^\s"'<>\\]*)?/gi;
         for (const match of source.matchAll(urlPattern)) push(match[0]);
       }
       if (!imgs.length) {
         for (const img of document.querySelectorAll('img')) {
           const raw = img.getAttribute('data-original') || img.getAttribute('data-src') || img.getAttribute('src');
-          if (raw && /\\/\\d+\\/\\d+\\/\\d+\\.(jpg|jpeg|png|webp)/i.test(raw)) push(raw);
+          if (raw && /\/\d+\/\d+\/\d+\.(jpg|jpeg|png|webp)/i.test(raw)) push(raw);
         }
       }
       const anchors = Array.from(document.querySelectorAll('a[href]'));
