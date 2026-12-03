@@ -1,5 +1,5 @@
 import { chromium, type Browser } from 'playwright';
-import { allowed, allowedImage, check } from '../../../lib/security';
+import { allowed, allowedImage, check, checkImage } from '../../../lib/security';
 import { blocker } from '../../../lib/blocker';
 
 export const runtime = 'nodejs';
@@ -37,13 +37,27 @@ export async function GET(req: Request) {
     await context.route('**/*', async route => {
       try {
         // Do not fetch arbitrary third-party hosts in the server-side browser.
-        await check(route.request().url());
+        const request = route.request();
+        if (request.resourceType() === 'image') {
+          await checkImage(request.url());
+        } else {
+          await check(request.url());
+        }
         await route.fallback();
       } catch { await route.abort(); }
     });
     context.on('page', p => { if (p !== page) void p.close().catch(() => {}); });
     await page.goto(target.href,{waitUntil:'domcontentloaded',timeout:25000});
-    await page.waitForTimeout(1500);
+    // Lazy images may be inserted only when their containing page enters the viewport.
+    await page.evaluate(async () => {
+      const nodes = document.querySelectorAll('.page-chapter, .chapter_content img, .chapter-content img');
+      for (const node of Array.from(nodes).slice(0, 120)) {
+        node.scrollIntoView({ block: 'center' });
+        await new Promise<void>(resolve => setTimeout(resolve, 35));
+      }
+      window.scrollTo(0, 0);
+    }).catch(() => {});
+    await page.waitForTimeout(1200);
     const base = await check(page.url());
 
     const extracted: Extracted = await page.evaluate(() => {
@@ -67,16 +81,33 @@ export async function GET(req: Request) {
           ? [...container.querySelectorAll('img, source, [data-src], [data-original]')]
           : [...document.querySelectorAll('.page-chapter img, .chapter_content img, .chapter-content img')];
       const imgs: string[] = [];
+      const push = (candidate: string | null | undefined) => {
+        if (!candidate) return;
+        const value = candidate.trim();
+        if (!value || /^(data:|blob:|javascript:)/i.test(value)) return;
+        if (!imgs.includes(value)) imgs.push(value);
+      };
       for (const el of candidates) {
         const attrs = ['data-original', 'data-src', 'data-lazy-src', 'data-url', 'data-image', 'data-echo', 'data-cfsrc', 'srcset', 'src'];
-        let url = '';
         for (const key of attrs) {
           const value = el.getAttribute(key)?.trim();
-          if (!value || value.startsWith('data:') || value.startsWith('blob:')) continue;
-          const first = key === 'srcset' ? value.split(',')[0].trim().split(/\s+/)[0] : value;
-          if (first && !first.startsWith('javascript:')) { url = first; break; }
+          if (!value) continue;
+          push(key === 'srcset' ? value.split(',')[0].trim().split(/\s+/)[0] : value);
+          break;
         }
-        if (url && !imgs.includes(url)) imgs.push(url);
+      }
+      // Some chapter pages render image URLs inside JSON or inline scripts.
+      // Only use CDN-like chapter image URLs; never scrape generic advertisement images.
+      if (!imgs.length) {
+        const source = document.documentElement.outerHTML.replace(/\\\\\//g, '/').replace(/&amp;/g, '&');
+        const urlPattern = /https?:\\/\\/[^\\s"'<>\\\\]+\\/(?:\\d+\\/){2}\\d+\\.(?:jpe?g|png|webp)(?:\\?[^\\s"'<>\\\\]*)?/gi;
+        for (const match of source.matchAll(urlPattern)) push(match[0]);
+      }
+      if (!imgs.length) {
+        for (const img of document.querySelectorAll('img')) {
+          const raw = img.getAttribute('data-original') || img.getAttribute('data-src') || img.getAttribute('src');
+          if (raw && /\\/\\d+\\/\\d+\\/\\d+\\.(jpg|jpeg|png|webp)/i.test(raw)) push(raw);
+        }
       }
       const anchors = Array.from(document.querySelectorAll('a[href]'));
       const links = anchors.map(el=>({text:(el.textContent||'').trim().replace(/\s+/g,' ').slice(0,110),url:el.getAttribute('href')||''}))
