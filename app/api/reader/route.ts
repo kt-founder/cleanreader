@@ -172,7 +172,8 @@ export async function GET(req: Request) {
       : '<p class="hint">Không tìm thấy ảnh truyện trong chapter này. ' +
         'DOM images: ' + extracted.totalImagesOnPage + ', chapter nodes: ' +
         extracted.chapterPageNodes + ', blocked: ' + blockedRequests + ', status: ' +
-        (pageResponse?.status() || 0) + '.</p>';
+        (pageResponse?.status() || 0) + '.</p>' +
+        (next ? '<nav><a href="' + escape(next) + '">Chapter tiếp →</a></nav>' : '');
     return new Response(wrap(content),{headers});
   } catch(error) {
     console.error(error);
