@@ -30,8 +30,11 @@ export async function GET(req: Request) {
       }
     });
     if (!upstream.ok || !upstream.body) {
+      console.warn('Image CDN returned error', { host: url.hostname, upstreamStatus: upstream.status });
       await upstream.body?.cancel();
-      return new Response('CDN từ chối tải ảnh', { status: 502, headers: errorHeaders });
+      return new Response('CDN không trả ảnh (HTTP ' + upstream.status + ')', {
+        status: 502, headers: {...errorHeaders, 'X-CleanReader-Upstream-Status': String(upstream.status)}
+      });
     }
     const type = (upstream.headers.get('content-type') || '').split(';')[0].toLowerCase();
     if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) {
