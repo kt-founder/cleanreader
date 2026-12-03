@@ -1,0 +1,3 @@
+'use client';
+import {useState} from 'react';
+export default function Home(){const [url,setUrl]=useState('https://truyenqqko.com/doc-truyen');const [src,setSrc]=useState('');return <main><header><strong>CleanReader</strong><small> / Web AdBlock Proxy</small></header><h1>Đọc truyện, không gián đoạn.</h1><form onSubmit={e=>{e.preventDefault();setSrc('/api/reader?url='+encodeURIComponent(url));}}><input type="url" required value={url} onChange={e=>setUrl(e.target.value)} aria-label="URL truyện"/><button>Mở truyện</button></form><p>Chỉ hỗ trợ website được cấu hình. Nội dung được làm sạch, không chạy script gốc.</p>{src&&<iframe title="Trang truyện đã lọc" sandbox="allow-same-origin" src={src}/>}</main>}

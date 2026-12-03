@@ -1,0 +1,11 @@
+name: Docker smoke test
+on: [push, pull_request]
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait
+      - run: node --test tests/smoke.test.mjs
+      - if: always()
+        run: docker compose logs && docker compose down

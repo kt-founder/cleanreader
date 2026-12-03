@@ -1,0 +1,20 @@
+services:
+  reader:
+    build: .
+    init: true
+    ports:
+      - '127.0.0.1:${PORT:-3000}:3000'
+    environment:
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-truyenqqko.com}
+    restart: unless-stopped
+    shm_size: 512mb
+    mem_limit: 2g
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
