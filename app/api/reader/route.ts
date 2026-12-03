@@ -101,7 +101,18 @@ export async function GET(req: Request) {
       catch {return null;}
     };
     const images = extracted.images.map(imgUrl).filter((x):x is string => !!x);
-    const next = chapterUrl(extracted.next);
+    // Fallback for TruyenQQ-style chapter URLs: -chap-122 -> -chap-123.
+    // Prefer the numeric URL pattern for a predictable next button even when the
+    // original site's script-based navigation was removed by the sanitizer.
+    const chapterMatch = /^(.*-chap-)(\\d+)(\\/?)$/i.exec(base.pathname);
+    const nextByNumber = chapterMatch
+      ? (() => {
+          const nextUrl = new URL(base.href);
+          nextUrl.pathname = chapterMatch[1] + String(Number(chapterMatch[2]) + 1) + chapterMatch[3];
+          return chapterUrl(nextUrl.href);
+        })()
+      : null;
+    const next = nextByNumber || chapterUrl(extracted.next);
     const content = images.length
       ? '<main>' + images.map((src, i) =>
           '<img src="' + escape(src) + '" loading="' + (i < 2 ? 'eager' : 'lazy') +
