@@ -1,6 +1,5 @@
 import { chromium, type Browser } from 'playwright';
 import { allowed, allowedImage, check, checkImage } from '../../../lib/security';
-import { blocker } from '../../../lib/blocker';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,11 +28,12 @@ export async function GET(req: Request) {
     let target:URL;
     try { target = await check(new URL(req.url).searchParams.get('url') || ''); }
     catch { return new Response('URL không hợp lệ hoặc chưa được phép.',{status:400,headers}); }
-    const filter = await blocker();
     browser = await chromium.launch({headless:true});
     const context = await browser.newContext({serviceWorkers:'block',acceptDownloads:false});
     const page = await context.newPage();
-    await filter.enableBlockingInPage(page);
+    // Do not run a third-party ad filter during image discovery: it may block
+    // the very chapter CDN/scripts we need. Only vetted image URLs are
+    // returned to the reader, so source ads are never rendered.
     await context.route('**/*', async route => {
       try {
         // Do not fetch arbitrary third-party hosts in the server-side browser.
